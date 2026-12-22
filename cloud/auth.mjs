@@ -3,7 +3,7 @@ import {workflowError} from '../server/errors.mjs';
 export const digest=value=>createHash('sha256').update(String(value)).digest('hex');
 export const SESSION_SECONDS=8*60*60,REMEMBER_SECONDS=30*24*60*60;
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
-export function passwordHash(password,salt=randomBytes(16).toString('hex')){if(typeof password!=='string'||password.length<14||password.length>200)throw Error('ใช้รหัสผ่าน 14–200 ตัวอักษร');return salt+':'+scryptSync(password,salt,32).toString('hex');}
+export function passwordHash(password,salt=randomBytes(16).toString('hex')){if(typeof password!=='string'||password.length<8||password.length>200)throw Error('ใช้รหัสผ่าน 8–200 ตัวอักษร');return salt+':'+scryptSync(password,salt,32).toString('hex');}
 export function createCloudAuth({secret,users,origin,store,clock=Date.now}){
  const url=new URL(origin);if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['127.0.0.1','localhost'].includes(url.hostname)))throw Error('PUBLIC_ORIGIN ต้องเป็น HTTPS');
  if(typeof secret!=='string'||secret.length<32)throw Error('SESSION_SECRET ต้องยาวอย่างน้อย 32 ตัวอักษร');
