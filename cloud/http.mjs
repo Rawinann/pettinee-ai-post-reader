@@ -9,7 +9,7 @@ export function createCloudHTTP({store,service,auth}){
    const url=new URL(req.url,'http://localhost'),path=url.pathname,method=req.method;
    const publicLink=path.match(/^\/(?:r\/)?g\/([a-f0-9]{32}|[A-Za-z0-9_-]{12})(\/open)?$/);
    if(publicLink){const outbound=!!publicLink[2];if(outbound?method!=='POST':!['GET','HEAD'].includes(method))throw fail('ไม่รองรับ method',405);const found=await store.link(publicLink[1],{method,outbound,userAgent:String(req.headers['user-agent']||''),purpose:String(req.headers['sec-purpose']||req.headers.purpose||'')});if(!found)throw fail('ไม่พบคู่มือ',404);if(outbound){res.setHeader('Location',found.destination);return send(303,'','text/plain');}res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");return send(200,guideLanding(found),'text/html; charset=utf-8');}
-   if(path==='/api/config'&&method==='GET')return send(200,{workflowAvailable:true,cloud:true,aiAvailable:false});
+   if(path==='/api/config'&&method==='GET')return send(200,{workflowAvailable:true,cloud:true,aiAvailable:false,teamLinkEnabled:auth.teamLinkEnabled===true});
    if(path.startsWith('/api/worker/')){
     if(method!=='POST')throw fail('ไม่รองรับ method',405);const worker=await store.authenticateWorker(String(req.headers.authorization||'').replace(/^Bearer /,'')),value=await body(req);
     if(path==='/api/worker/heartbeat'){await store.heartbeat(worker.id,value);return send(200,{ok:true,workerId:worker.id});}
@@ -25,6 +25,7 @@ export function createCloudHTTP({store,service,auth}){
     if(value.status==='success'&&job.kind==='publish'){if(typeof data.id!=='string'||! /^[A-Za-z0-9_-]{1,200}$/.test(data.id))throw fail('ไม่มีรหัสคอมเมนต์ที่ตรวจพบ',422);let evidence;try{evidence=new URL(data.url);}catch{throw fail('ไม่มีลิงก์หลักฐาน',422);}if(evidence.origin!=='https://www.facebook.com'||evidence.pathname.replace('/permalink/','/posts/').replace(/\/$/,'')!==new URL(job.snapshot.url).pathname.replace('/permalink/','/posts/').replace(/\/$/,'')||evidence.searchParams.get('comment_id')!==data.id||String(data.account||'').normalize('NFC').replace(/\s+/gu,' ').trim()!==String(job.snapshot.expectedAccount||'').normalize('NFC').replace(/\s+/gu,' ').trim())throw fail('หลักฐานหรือบัญชีไม่ตรงกับงาน',422);data={id:data.id,url:evidence.href,account:data.account,pendingModeration:data.pendingModeration===true};}
     return send(200,await store.complete(worker.id,m[1],value.leaseToken,{status:value.status,data,message:value.message}));
    }
+   if(path==='/api/auth/team-link'&&method==='POST'){auth.checkOrigin(req);if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('ส่งข้อมูลเป็น JSON',415);const value=await auth.loginWithLink(req,await body(req));res.setHeader('Set-Cookie',value.cookie);return send(200,{user:value.user});}
    if(path==='/api/auth/login'&&method==='POST'){auth.checkOrigin(req);const value=await auth.login(req,await body(req));res.setHeader('Set-Cookie',value.cookie);return send(200,{user:value.user});}
    const user=auth.user(req),actor=user.email;
    if(path==='/api/auth/me'&&method==='GET')return send(200,{user});
