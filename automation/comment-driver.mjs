@@ -6,6 +6,9 @@ import {inspectReplyPage,selectedCommentAccount,visibleCommentReceipts,findComme
 const normal=value=>String(value||'').normalize('NFC').replace(/\s+/gu,' ').trim();
 const fail=(message,definitive=true)=>Object.assign(workflowError(message,409),{definitive});
 export function createBrowserCommentPublisher({profileDir,groupId,channel='chrome',verifyTimeoutMs=20000,startupTimeoutMs=15000,pageTimeoutMs=8000,navigationTimeoutMs=20000,inspectionTimeoutMs=5000,contextFactory,clock=Date.now}={}){
+ let allowedGroups=new Set([groupId]),activeGroupId=groupId;
+ const selectGroup=id=>{if(!allowedGroups.has(id))throw fail('กลุ่มนี้ไม่อยู่ในรายการที่ตั้งไว้');return id;};
+ const postTarget=post=>{let id;try{id=new URL(post.url).pathname.split('/')[2];}catch{}selectGroup(id);return groupCommentTarget(post,id);};
  let context,page,busy=false,ready=false,lastCheckedAt=null,closing=false,state='closed',account=null,phase='idle',phaseMessage='ยังไม่เปิด Chrome',lastError='',targetUrl='',lastReceipt=null,operation=null,busySince=null;
  const progress=(value,message)=>{phase=value;phaseMessage=message;lastCheckedAt=new Date(clock()).toISOString();};
  async function bounded(task,ms,message,onLate){let timer,expired=false;const pending=Promise.resolve().then(task);pending.then(value=>{if(expired&&onLate)Promise.resolve(onLate(value)).catch(()=>{});},()=>{});try{return await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(fail(message));},ms);})]);}finally{clearTimeout(timer);}}
@@ -15,7 +18,7 @@ export function createBrowserCommentPublisher({profileDir,groupId,channel='chrom
  async function refreshStatus(){
   if(busy)return status();
   if(!context||!page||page.isClosed()){if(state!=='error')state='closed';ready=false;account=null;return status();}
-  try{const inspected=await bounded(()=>page.evaluate(replyBrowserState,{groupId}),inspectionTimeoutMs,'ตรวจสถานะ Chrome ใช้เวลานาน กรุณาลองตรวจอีกครั้ง');state=inspected.state;if(state!=='open')ready=false;else if(ready)state='ready';if(!ready)account=null;lastCheckedAt=new Date(clock()).toISOString();if(['needs_login','blocked','waiting_page'].includes(state)){lastError='';progress(state,messages[state]);}else if(state==='open'&&phase==='waiting_page')progress('watching','หน้า Facebook โหลดแล้ว กดส่งเพื่อตรวจโพสต์และบัญชีก่อนส่ง');}catch(error){ready=false;account=null;if(/Execution context was destroyed|Cannot find context with specified id|navigation/i.test(error.message)){state='waiting_page';lastError='';progress('waiting_page',messages.waiting_page);}else{state='error';lastError=error.message;progress('error','ตรวจสถานะ Chrome ไม่สำเร็จ กดเปิด Chrome อีกครั้งได้');}}
+  try{const inspected=await bounded(()=>page.evaluate(replyBrowserState,{groupId:activeGroupId}),inspectionTimeoutMs,'ตรวจสถานะ Chrome ใช้เวลานาน กรุณาลองตรวจอีกครั้ง');state=inspected.state;if(state!=='open')ready=false;else if(ready)state='ready';if(!ready)account=null;lastCheckedAt=new Date(clock()).toISOString();if(['needs_login','blocked','waiting_page'].includes(state)){lastError='';progress(state,messages[state]);}else if(state==='open'&&phase==='waiting_page')progress('watching','หน้า Facebook โหลดแล้ว กดส่งเพื่อตรวจโพสต์และบัญชีก่อนส่ง');}catch(error){ready=false;account=null;if(/Execution context was destroyed|Cannot find context with specified id|navigation/i.test(error.message)){state='waiting_page';lastError='';progress('waiting_page',messages.waiting_page);}else{state='error';lastError=error.message;progress('error','ตรวจสถานะ Chrome ไม่สำเร็จ กดเปิด Chrome อีกครั้งได้');}}
   return status();
  }
  async function disconnect(){const old=context;context=null;page=null;state='closed';ready=false;account=null;progress('closed','ปิด Chrome worker แล้ว');if(old)await bounded(()=>old.close(),pageTimeoutMs,'ปิด Chrome ไม่สำเร็จ').catch(()=>{});}
@@ -35,7 +38,7 @@ export function createBrowserCommentPublisher({profileDir,groupId,channel='chrom
  }
  async function inspect(post,target,{navigate=true,allowDraft=false}={}){
   const p=await browserPage();
-  targetUrl=target.url;if(navigate){progress('opening-post','กำลังเปิดโพสต์ต้นทางใน Chrome…');await bounded(()=>p.goto(target.url,{waitUntil:'domcontentloaded',timeout:navigationTimeoutMs}),navigationTimeoutMs,'เปิดโพสต์ต้นทางเกินเวลาที่กำหนด');}await foreground(p);progress('checking','กำลังตรวจโพสต์ ช่องคอมเมนต์ และบัญชี Facebook…');
+  activeGroupId=selectGroup(target.groupId);targetUrl=target.url;if(navigate){progress('opening-post','กำลังเปิดโพสต์ต้นทางใน Chrome…');await bounded(()=>p.goto(target.url,{waitUntil:'domcontentloaded',timeout:navigationTimeoutMs}),navigationTimeoutMs,'เปิดโพสต์ต้นทางเกินเวลาที่กำหนด');}await foreground(p);progress('checking','กำลังตรวจโพสต์ ช่องคอมเมนต์ และบัญชี Facebook…');
   const args={...target,sourceText:post.text};let result;
   const deadline=clock()+15000;
   do{result=await bounded(()=>p.evaluate(inspectReplyPage,args),inspectionTimeoutMs,'ตรวจโพสต์ใน Chrome เกินเวลาที่กำหนด');if(!['composer_unavailable','waiting_page'].includes(result.state))break;progress(result.state,result.state==='waiting_page'?'กำลังรอให้โพสต์ Facebook โหลดจนเห็นข้อความและช่องคอมเมนต์…':'กำลังรอช่องคอมเมนต์หลักของโพสต์…');await p.waitForTimeout(300);}while(clock()<deadline);
@@ -62,17 +65,18 @@ export function createBrowserCommentPublisher({profileDir,groupId,channel='chrom
  return {
   enabled:true,
   groupId,
+  setGroups(groups){if(busy)throw fail('Chrome กำลังทำงาน');if(!Array.isArray(groups)||!groups.length||groups.length>5||groups.some(g=>!/^\d+$/.test(g.id)))throw fail('รายชื่อกลุ่มไม่ถูกต้อง');allowedGroups=new Set(groups.map(g=>g.id));activeGroupId=groups[0].id;},
   status,
   refreshStatus,
   async show(){if(!context||!page||page.isClosed())throw fail('ยังไม่มีหน้าต่าง Chrome เปิดอยู่ กดเปิด Chrome ก่อน');await foreground(page);return status();},
-  async open(){await exclusive('open',async()=>{const p=await browserPage();try{targetUrl='https://www.facebook.com/groups/'+groupId+'/';progress('opening-group','กำลังเปิดกลุ่มใน Chrome…');await bounded(()=>p.goto(targetUrl,{waitUntil:'domcontentloaded',timeout:navigationTimeoutMs}),navigationTimeoutMs,'เปิดหน้ากลุ่มเกินเวลาที่กำหนด กรุณาลองใหม่');await foreground(p);ready=false;account=null;state='open';progress('watching','Chrome เปิดค้างไว้แล้ว คุณติดตามการทำงานในหน้าต่างนี้ได้');}catch(error){state='error';throw fail(error.statusCode?error.message:'เปิดหน้ากลุ่มไม่สำเร็จ ตรวจ Chrome และการเชื่อมต่อ');}});return refreshStatus();},
+  async open(){await exclusive('open',async()=>{const p=await browserPage();try{targetUrl='https://www.facebook.com/groups/'+activeGroupId+'/';progress('opening-group','กำลังเปิดกลุ่มใน Chrome…');await bounded(()=>p.goto(targetUrl,{waitUntil:'domcontentloaded',timeout:navigationTimeoutMs}),navigationTimeoutMs,'เปิดหน้ากลุ่มเกินเวลาที่กำหนด กรุณาลองใหม่');await foreground(p);ready=false;account=null;state='open';progress('watching','Chrome เปิดค้างไว้แล้ว คุณติดตามการทำงานในหน้าต่างนี้ได้');}catch(error){state='error';throw fail(error.statusCode?error.message:'เปิดหน้ากลุ่มไม่สำเร็จ ตรวจ Chrome และการเชื่อมต่อ');}});return refreshStatus();},
   disconnect:()=>exclusive('close',async()=>{await disconnect();return status();}),
-  withCollection:task=>exclusive('collect',async()=>{const p=await browserPage();ready=false;account=null;try{targetUrl='https://www.facebook.com/groups/'+groupId+'/';progress('collecting','กำลังดึงโพสต์จากกลุ่มใน Chrome…');await bounded(()=>p.goto(targetUrl,{waitUntil:'domcontentloaded',timeout:navigationTimeoutMs}),navigationTimeoutMs,'เปิดกลุ่มเกินเวลาที่กำหนด');await foreground(p);return await task(p);}finally{ready=false;account=null;state='open';}}),
-  prepare:post=>exclusive('prepare',async()=>{const target=groupCommentTarget(post,groupId),state=await inspect(post,target);return {...target,account:state.account};}),
+  withCollection:(task,selectedGroupId=groupId)=>exclusive('collect',async()=>{activeGroupId=selectGroup(selectedGroupId);const p=await browserPage();ready=false;account=null;try{targetUrl='https://www.facebook.com/groups/'+activeGroupId+'/';progress('collecting','กำลังดึงโพสต์จากกลุ่มใน Chrome…');await bounded(()=>p.goto(targetUrl,{waitUntil:'domcontentloaded',timeout:navigationTimeoutMs}),navigationTimeoutMs,'เปิดกลุ่มเกินเวลาที่กำหนด');await foreground(p);return await task(p);}finally{ready=false;account=null;state='open';}}),
+  prepare:post=>exclusive('prepare',async()=>{const target=postTarget(post),state=await inspect(post,target);return {...target,account:state.account};}),
   send:(post,expected)=>exclusive('send',async()=>{
    let attempted=false,composer=null,p=null;
    try{
-    const target=groupCommentTarget(post,groupId);if(target.url!==expected.url)throw fail('ลิงก์ปลายทางเปลี่ยนหลังยืนยัน');
+    const target=postTarget(post);if(target.url!==expected.url)throw fail('ลิงก์ปลายทางเปลี่ยนหลังยืนยัน');
     // No navigation here: a changed tab/account after preview must be detected.
     const state=await inspect(post,target,{navigate:false});p=state.page;
     if(normal(state.account)!==normal(expected.account))throw fail('บัญชีที่จะโพสต์เปลี่ยนหลังเปิดหน้าตรวจส่ง ต้องยืนยันใหม่');

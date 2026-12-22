@@ -1,3 +1,4 @@
+import {defaultGroups,groupPostId} from '../lib/group-targets.mjs';
 import {randomUUID} from 'node:crypto';
 import {workflowError as fail} from '../server/errors.mjs';
 import {checkReply} from '../lib/workflow-policy.mjs';
@@ -14,23 +15,26 @@ export async function configureAutomation(c,value,actor){
  let a={...old,enabled:false,reason:'หยุดโดยผู้ดูแล'};
  if(value.enabled===true){
   const worker=(await c.query('SELECT * FROM pettinee_workers WHERE id=$1 AND enabled=true',[value.workerId])).rows[0];
+  if((old.groups||[]).length>1&&!worker?.state?.groupSupport)throw fail('อัปเดตและเชื่อมต่อ worker รุ่นหลายกลุ่มก่อน',409);
   if(!worker?.capabilities.collect||!worker.capabilities.publish)throw fail('เลือก worker ที่ดึงโพสต์และส่งได้',422);
   const intervalMinutes=Number(value.intervalMinutes),maxPerHour=Number(value.maxPerHour);
   if(!Number.isInteger(intervalMinutes)||intervalMinutes<5||intervalMinutes>1440||!Number.isInteger(maxPerHour)||maxPerHour<1||maxPerHour>30)throw fail('รอบดึง 5–1440 นาที และส่ง 1–30 โพสต์ต่อชั่วโมง',422);
-  a={enabled:true,workerId:worker.id,intervalMinutes,maxPerHour,startedAt:new Date().toISOString(),nextCollectAt:new Date().toISOString(),reason:''};
+  a={...old,enabled:true,workerId:worker.id,intervalMinutes,maxPerHour,startedAt:new Date().toISOString(),nextCollectAt:new Date().toISOString(),reason:''};
  }
  // Cancel only automatic jobs that have not started; an in-flight send may already be on Facebook.
  const cancelled=(await c.query("UPDATE pettinee_jobs SET state='failed',result='{\"message\":\"หยุดโหมดอัตโนมัติ\"}' WHERE state='queued' AND snapshot->>'automatic'='true' RETURNING post_id")).rows;
  for(const {post_id:id} of cancelled)if(id){const row=(await c.query('SELECT doc FROM pettinee_posts WHERE id=$1 FOR UPDATE',[id])).rows[0];if(row){const p={...row.doc,status:'awaiting_review',stage:'ready',approvedRevision:null,approvedWorkerId:null};await c.query("UPDATE pettinee_posts SET status=$2,doc=$3 WHERE id=$1",[id,p.status,p]);}}
  await writeAutomation(c,a);await c.query("INSERT INTO pettinee_audit(kind,actor,data) VALUES('automation-configured',$1,$2)",[actor,a]);return a;
 }
-export async function scheduleCollection(c,worker){
+export async function scheduleCollection(c,worker,fallbackGroupId){
  const a=await automationState(c,true);if(!a.enabled||a.workerId!==worker.id||Date.parse(a.nextCollectAt)>Date.now())return;
- await c.query("INSERT INTO pettinee_jobs(id,kind,worker_id,snapshot) VALUES($1,'collect',$2,$3) ON CONFLICT DO NOTHING",[randomUUID(),worker.id,{scope:'latest40',automatic:true,automationRun:a.startedAt}]);
+ if((a.groups||[]).length>1&&!worker.state?.groupSupport)return;
+ await c.query("INSERT INTO pettinee_jobs(id,kind,worker_id,snapshot) VALUES($1,'collect',$2,$3) ON CONFLICT DO NOTHING",[randomUUID(),worker.id,{scope:'latest40',automatic:true,automationRun:a.startedAt,groups:a.groups||defaultGroups(fallbackGroupId),groupRevision:a.groupRevision||0}]);
  await writeAutomation(c,{...a,nextCollectAt:new Date(Date.now()+a.intervalMinutes*60000).toISOString()});
 }
 export function autoReplyReason(p,a){
  if(!a.enabled||p.automationRun!==a.startedAt)return 'โพสต์อยู่นอกรอบอัตโนมัติ';
+ if(a.groups&&!a.groups.some(g=>g.id===groupPostId(p)))return 'กลุ่มนี้ไม่อยู่ในรายการที่ตั้งไว้';
  if(p.sourceType!=='group'||p.revision!==1)return 'ใช้เฉพาะโพสต์กลุ่มใหม่ที่ยังไม่แก้ร่าง';
  if(p.safety?.urgent||(p.safety?.flags||[]).some(f=>!['browser-source','intent-review'].includes(f.code)))return 'มีประเด็นที่ต้องตรวจ';
  if(p.sourceMeta?.completeness==='partial')return 'ข้อความต้นทางยังถูกย่อ';

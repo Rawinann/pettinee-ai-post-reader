@@ -23,7 +23,7 @@ export function createDashboardCollector({publisher,config,ingest,remaining=()=>
     const task=publisher.withCollection(async page=>{
      const box=outboxFactory(config.outboxPath,{clock});let heartbeat;
      try{await save(last,box.stats());heartbeat=setInterval(()=>{save(last,box.stats()).catch(()=>{});},10000);heartbeat.unref?.();const report=await collectInBatches({runId:last.runId,reader:readerFactory(page,{...config,maxPosts:40}),outbox:box,ingest,groupId:config.groupId,batchSize:40,knownStreak:config.batchKnownStreak,maxRounds:config.batchMaxRounds,maxScrolls:config.batchMaxScrolls,maxDurationMs:config.batchMaxDurationMs,stallLimit:config.batchStallLimit,isCancelled:()=>cancelled||closed,clock,stopAfterFirstBatch:scope==='latest40',onProgress:async r=>{r.scope=scope;r.analysisRemaining=remaining();r.message=r.state==='running'?'กำลังดึงโพสต์ล่าสุด…':r.message;await save(r,box.stats());}});last={...report,scope};delete last.error;}finally{clearInterval(heartbeat);await writes.catch(()=>{});box.close();}
-    });
+    },config.groupId);
     job=task.catch(async()=>{const failed={...last,state:'incomplete',message:'ดึงโพสต์ไม่สำเร็จ ตรวจ Chrome หรือรอรอบเดิมจบก่อนลองใหม่',reason:'error',finishedAt:new Date(clock()).toISOString()};await save(failed,{}).catch(()=>{});}).finally(()=>{job=null;});
     return status();
    }finally{starting=false;}
