@@ -62,5 +62,5 @@ test('worker receives shared targets before a collection and keeps result replay
  await assert.rejects(worker.tick(),/lost response/);assert.ok(pending);await worker.tick();assert.equal(collections,1);assert.equal(posted,2);assert.equal(pending,null);
 });
 test('settings has exactly five slots and escapes names; saving is separate from automatic activation',()=>{
- const {document}=parseHTML(groupSettingsHTML({cloud:true,groupTargets:{groups:[{...groups[0],label:'<img src=x onerror=1>'}],revision:0},automation:{enabled:false}}));assert.equal(document.querySelectorAll('input[type=url]').length,5);assert.equal(document.querySelector('img'),null);assert.equal(document.querySelector('[data-wf-action]').dataset.wfAction,'save-groups');assert.match(document.textContent||document.toString(),/บันทึกกลุ่ม/);
+ const {document}=parseHTML(groupSettingsHTML({cloud:true,groupTargets:{groups:[{...groups[0],label:'<img src=x onerror=1>'}],revision:0},automation:{enabled:false}}));assert.equal(document.querySelectorAll('input[type=url]').length,5);assert.equal(document.querySelector('img'),null);assert.equal(document.querySelector('[data-wf-action="save-groups"]').dataset.wfAction,'save-groups');assert.equal(document.querySelectorAll('[data-group-slot]:not([hidden])').length,1);assert.match(document.textContent||document.toString(),/บันทึกกลุ่ม/);
 });
