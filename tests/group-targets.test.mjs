@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {normalizeGroups,defaultGroups,groupPostId} from '../lib/group-targets.mjs';
+import {selectGroups} from '../lib/group-targets.mjs';
 import {createCloudStore} from '../cloud/store.mjs';
 import {createCloudService,loadCloudCatalog} from '../cloud/service.mjs';
 import {groupSettingsHTML} from '../lib/group-settings-ui.mjs';
@@ -17,6 +18,20 @@ test('five group URLs normalize and duplicates, Pages, post links, aliases and u
  assert.equal(groupPostId({url:groups[1].url+'posts/77/'}),'222');
 });
 async function fixture(t){const db=new PGlite();for(const f of ['001-shared.sql','002-automation.sql'])await db.exec(await readFile(new URL('../cloud/migrations/'+f,import.meta.url),'utf8'));const pool={query:(...args)=>db.query(...args),connect:async()=>({query:(...args)=>db.query(...args),release(){}})};const store=createCloudStore(pool,{origin:'https://test.example'});t.after(()=>db.close());await store.provisionWorker({id:'a',label:'test',expectedAccount:'Test',tokenHash:'a'.repeat(64)});return {db,pool,store};}
+test('more than five groups persist; only selected groups enter a manual collection; unknown or empty selection is rejected',async t=>{
+ const {db,store}=await fixture(t),many=normalizeGroups(Array.from({length:25},(_,i)=>'https://facebook.com/groups/'+(i+100)+'/'));
+ assert.equal(normalizeGroups(Array.from({length:1000},(_,i)=>'https://facebook.com/groups/'+(i+100)+'/')).length,1000);
+ await store.configureGroups({groups:many,revision:0},'admin');await store.heartbeat('a',{groupSupport:true});assert.equal((await store.groupTargets()).groups.length,25);
+ for(const ids of [[],['unknown'],[many[0].id,many[0].id]])await assert.rejects(store.collect('a','latest40','admin',ids),e=>e.statusCode===422);
+ assert.equal((await db.query('SELECT count(*)::int n FROM pettinee_jobs')).rows[0].n,0);
+ await store.collect('a','latest40','admin',[many[2].id,many[5].id]);const snapshot=(await db.query('SELECT snapshot FROM pettinee_jobs')).rows[0].snapshot;assert.deepEqual(snapshot.groups.map(g=>g.id),[many[2].id,many[5].id]);assert.equal((await store.groupTargets()).groups.length,25);
+ assert.deepEqual(selectGroups(many,undefined),many);
+});
+test('automatic collection snapshots the selected subset with shared quota; invalid selection never activates',async t=>{
+ const {db,store}=await fixture(t);await store.configureGroups({groups,revision:0},'admin');await store.heartbeat('a',{groupSupport:true});
+ await assert.rejects(store.configureAutomation({enabled:true,workerId:'a',intervalMinutes:60,maxPerHour:6,selectedGroupIds:[]},'admin'),e=>e.statusCode===422);assert.equal((await store.automation()).enabled,false);
+ await store.configureAutomation({enabled:true,workerId:'a',intervalMinutes:60,maxPerHour:6,selectedGroupIds:[groups[1].id]},'admin');const w=(await db.query("SELECT * FROM pettinee_workers WHERE id='a'")).rows[0],job=await store.claim(w);assert.deepEqual(job.snapshot.groups.map(g=>g.id),[groups[1].id]);assert.equal((await store.automation()).maxPerHour,6);
+});
 test('group settings persist with CAS/audit; save does not queue jobs or start automation',async t=>{
  const {db,store}=await fixture(t);assert.deepEqual((await store.groupTargets()).groups,defaultGroups());
  const saved=await store.configureGroups({groups,revision:0},'admin');assert.equal(saved.revision,1);assert.equal((await store.groupTargets()).groups.length,5);
@@ -53,7 +68,7 @@ test('collection processes five groups sequentially, totals receipts, closes eac
 test('one Chrome publisher navigates selected allowed groups and rejects unknown group before navigation',async()=>{
  const visits=[];const page={isClosed:()=>false,setDefaultTimeout(){},goto:async url=>visits.push(url)};
  const publisher=createBrowserCommentPublisher({groupId:groups[0].id,profileDir:'tmp/group-test-browser',contextFactory:async()=>({pages:()=>[page],on(){},close:async()=>{}})});
- publisher.setGroups(groups);for(const g of groups)await publisher.withCollection(async()=>{},g.id);
+ publisher.setGroups([...groups,...normalizeGroups(Array.from({length:20},(_,i)=>'https://facebook.com/groups/'+(i+1000)+'/'))]);for(const g of groups)await publisher.withCollection(async()=>{},g.id);
  assert.deepEqual(visits,groups.map(g=>g.url));await assert.rejects(publisher.withCollection(async()=>{},'999'));assert.equal(visits.length,5);await publisher.close();
 });
 test('worker receives shared targets before a collection and keeps result replay from repeating work',async()=>{
@@ -61,6 +76,13 @@ test('worker receives shared targets before a collection and keeps result replay
  const worker=createCloudWorker({workerId:'a',expectedAccount:'Test',publisher,analyse:async()=>{},collect:async(scope,rows)=>{assert.equal(configured,5);assert.equal(rows.length,5);collections++;return {read:200};},journal:async p=>pending=p,request:async(path,body)=>{if(path.endsWith('/claim')){calls++;return {groupTargets:{groups},job:calls===1?{id:'job',kind:'collect',worker_id:'a',lease_token:'test',snapshot:{scope:'latest40',groups}}:null};}if(path.endsWith('/complete')){if(++posted===1)throw Error('lost response');return {};}}});
  await assert.rejects(worker.tick(),/lost response/);assert.ok(pending);await worker.tick();assert.equal(collections,1);assert.equal(posted,2);assert.equal(pending,null);
 });
-test('settings has exactly five slots and escapes names; saving is separate from automatic activation',()=>{
- const {document}=parseHTML(groupSettingsHTML({cloud:true,groupTargets:{groups:[{...groups[0],label:'<img src=x onerror=1>'}],revision:0},automation:{enabled:false}}));assert.equal(document.querySelectorAll('input[type=url]').length,5);assert.equal(document.querySelector('img'),null);assert.equal(document.querySelector('[data-wf-action="save-groups"]').dataset.wfAction,'save-groups');assert.equal(document.querySelectorAll('[data-group-slot]:not([hidden])').length,1);assert.match(document.textContent||document.toString(),/บันทึกกลุ่ม/);
+test('settings has dynamic rows and escapes names; saving is separate from automatic activation',()=>{
+ const {document}=parseHTML(groupSettingsHTML({cloud:true,groupTargets:{groups:[{...groups[0],label:'<img src=x onerror=1>'}],revision:0},automation:{enabled:false}}));assert.equal(document.querySelectorAll('input[type=url]').length,1);assert.equal(document.querySelector('img'),null);assert.equal(document.querySelector('[data-wf-action="save-groups"]').dataset.wfAction,'save-groups');assert.equal(document.querySelectorAll('[data-group-slot]:not([hidden])').length,1);assert.match(document.textContent||document.toString(),/บันทึกกลุ่ม/);
+});
+
+test('collection-only automation does not authorize replies and supports the configured fallback group',async t=>{
+ const {db,store}=await fixture(t);await store.configureGroups({groups,revision:0},'admin');await store.heartbeat('a',{groupSupport:true});
+ const a=await store.configureAutomation({enabled:true,replyEnabled:false,workerId:'a',intervalMinutes:60,maxPerHour:6,selectedGroupIds:[groups[0].id]},'admin');assert.equal(a.replyEnabled,false);
+ const {autoReplyReason}=await import('../cloud/automation.mjs');assert.match(autoReplyReason({automationRun:a.startedAt},a),/ดึงไว้ตรวจ/);
+ const w=(await db.query("SELECT * FROM pettinee_workers WHERE id='a'")).rows[0],job=await store.claim(w);assert.equal(job.kind,'collect');assert.equal((await db.query("SELECT count(*)::int n FROM pettinee_jobs WHERE kind='publish'")).rows[0].n,0);
 });

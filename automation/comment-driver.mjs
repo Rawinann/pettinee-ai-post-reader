@@ -65,7 +65,7 @@ export function createBrowserCommentPublisher({profileDir,groupId,channel='chrom
  return {
   enabled:true,
   groupId,
-  setGroups(groups){if(busy)throw fail('Chrome กำลังทำงาน');if(!Array.isArray(groups)||!groups.length||groups.length>5||groups.some(g=>!/^\d+$/.test(g.id)))throw fail('รายชื่อกลุ่มไม่ถูกต้อง');allowedGroups=new Set(groups.map(g=>g.id));activeGroupId=groups[0].id;},
+  setGroups(groups){if(busy)throw fail('Chrome กำลังทำงาน');if(!Array.isArray(groups)||!groups.length||groups.some(g=>!/^\d+$/.test(g.id)))throw fail('รายชื่อกลุ่มไม่ถูกต้อง');allowedGroups=new Set(groups.map(g=>g.id));activeGroupId=groups[0].id;},
   status,
   refreshStatus,
   async show(){if(!context||!page||page.isClosed())throw fail('ยังไม่มีหน้าต่าง Chrome เปิดอยู่ กดเปิด Chrome ก่อน');await foreground(page);return status();},

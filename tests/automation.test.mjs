@@ -33,7 +33,7 @@ test('automatic collection -> new post -> tracked reply -> rate limit -> pause, 
   await store.ingest(event('3'),'page');await analyse();assert.equal(await store.claim(worker),null,'hourly limit blocks a second send');
   await store.configureAutomation({enabled:false},'admin');assert.equal(await store.claim(worker),null);assert.equal((await store.get(fresh.post.id)).status,'published');
   const a=await store.automation();assert.equal(a.enabled,false);
-  assert.match(automationHTML({cloud:true,automation:a,workers:[]}),/เปิดดึงและตอบอัตโนมัติ/);
+  assert.match(automationHTML({cloud:true,automation:a,workers:[]}),/ดึงและตอบต่อเนื่อง/);
   await store.configureAutomation({enabled:true,workerId:'page',intervalMinutes:60,maxPerHour:2},'admin');
   const nextCollect=await store.claim(worker);assert.equal(nextCollect.kind,'collect');
   await store.complete('page',nextCollect.id,nextCollect.lease_token,{status:'success',data:{read:40}});

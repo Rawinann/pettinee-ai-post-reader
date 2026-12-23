@@ -41,8 +41,8 @@ test('reply moves above analysis but emergency and reconciliation controls remai
  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;}
 });
 
-test('saved group count controls visible rows while retaining five slots; running automation still disables save',()=>{
+test('saved group count controls visible rows without fixed empty slots; running automation still disables save',()=>{
  const html=groupSettingsHTML({cloud:true,groupTargets:{revision:3,groups:[{url:'https://www.facebook.com/groups/123/',label:'<script>bad</script>'}]},automation:{enabled:true}});
- const {document}=parseHTML(html);assert.equal(document.querySelectorAll('[data-group-slot]').length,5);assert.equal(document.querySelectorAll('[data-group-slot]:not([hidden])').length,1);
+ const {document}=parseHTML(html);assert.equal(document.querySelectorAll('[data-group-slot]').length,1);assert.equal(document.querySelectorAll('[data-group-slot]:not([hidden])').length,1);
  assert.equal(document.querySelector('script'),null);assert.ok(document.querySelector('[data-wf-action=save-groups]').disabled);assert.ok(document.querySelector('[data-wf-action=add-group]').disabled);
 });
