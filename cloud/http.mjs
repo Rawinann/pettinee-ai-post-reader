@@ -35,6 +35,7 @@ export function createCloudHTTP({store,service,auth}){
     if(path==='/api/workflow/status')return send(200,await service.status());
     if(path==='/api/workflow/posts')return send(200,await store.list(Object.fromEntries(url.searchParams)));
     if(path==='/api/workflow/collection')return send(200,await store.collection());
+    if(path==='/api/workflow/queue-health'){const [queueHealth,workers]=await Promise.all([store.queueHealth(),store.workers()]);return send(200,{queueHealth,workers});}
     if(path==='/api/workflow/guide-clicks')return send(200,await store.tracking());
     const m=path.match(/^\/api\/workflow\/posts\/([a-f\d-]{36})$/i);if(m)return send(200,await service.detail(m[1]));
     throw fail('ไม่พบเส้นทางนี้',404);
@@ -44,6 +45,7 @@ export function createCloudHTTP({store,service,auth}){
    if(path==='/api/workflow/import'){if(value.authorized!==true||!Array.isArray(value.posts)||!value.posts.length||value.posts.length>200)throw fail('ยืนยันสิทธิ์และนำเข้า 1–200 โพสต์');const results=[];for(const [index,p] of value.posts.entries())try{results.push({index,...await service.ingest({...p,authorized:true},actor)});}catch(e){results.push({index,error:e.statusCode?e.message:'นำเข้าไม่สำเร็จ'});}return send(200,{accepted:results.filter(r=>r.post&&!r.duplicate).length,duplicates:results.filter(r=>r.duplicate).length,failed:results.filter(r=>r.error).length,results});}
    if(path==='/api/workflow/groups')return send(200,await store.configureGroups(value,actor));
    if(path==='/api/workflow/automation'){if(value.enabled===true&&value.replyEnabled!==false&&service.browserPublishEnabled===false)throw fail('ตัวส่งยังไม่เปิด',403);return send(200,await store.configureAutomation(value,actor));}
+   if(path==='/api/workflow/collection/cancel'){await store.cancelCollection(actor);return send(200,await store.collection());}
    if(path==='/api/workflow/collection/start'){await store.collect(value.workerId,value.scope||'latest40',actor,value.selectedGroupIds);return send(200,await store.collection());}
    const m=path.match(/^\/api\/workflow\/posts\/([a-f\d-]{36})\/(draft|approve|comment-preview|comment-send|manual|retry|resolve|rewrite)$/i);if(!m)throw fail('ไม่พบเส้นทางนี้',404);const id=m[1],op=m[2];
    if(op==='draft')return send(200,await store.edit(id,value,actor));if(op==='approve')return send(200,await store.approve(id,value,actor));if(op==='comment-preview')return send(200,await service.preview(id,value,actor));if(op==='comment-send')return send(200,await service.send(id,value,actor));if(op==='manual')return send(200,await store.manual(id,value,actor));if(op==='retry')return send(200,await store.retry(id,value.revision,actor));if(op==='resolve')return send(200,await store.reconcile(id,value,actor));

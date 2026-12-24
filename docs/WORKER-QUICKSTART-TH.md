@@ -18,7 +18,7 @@ $env:DATABASE_URL=Get-Clipboard
 ```powershell
 $env:PUBLIC_ORIGIN='https://pettinee-ai-post-reader.vercel.app'
 $env:CLOUD_WORKER_ID='owner'
-$env:CLOUD_WORKER_LABEL='เครื่องของผม'
+$env:CLOUD_WORKER_LABEL='บัญชี Beam'
 $env:CLOUD_FACEBOOK_ACCOUNT=Read-Host 'ชื่อบัญชี Facebook ที่ Chrome แสดง'
 npm.cmd run cloud:worker-register
 ```
@@ -69,3 +69,8 @@ Remove-Item Env:DATABASE_URL
 เวลาใช้งาน ดับเบิลคลิก [start-pettinee-page-worker.cmd](../start-pettinee-page-worker.cmd) ค้างไว้พร้อมกับ worker ส่วนตัวได้ ทั้งสองใช้ Chrome โปรไฟล์และ token คนละชุด ใน Dashboard ให้เลือก `เพจ Pettinee` ก่อนกดส่ง คำตอบจะไม่สลับบัญชีเอง และจะหยุดหากชื่อบัญชีในช่องคอมเมนต์ไม่ตรงกับ worker ที่เลือก
 
 หากดับเบิลคลิกไม่เปิด ให้เปิด PowerShell ในโฟลเดอร์โปรเจกต์แล้วรัน `\.\login-pettinee-page-worker.cmd` หรือ `\.\start-pettinee-page-worker.cmd` ตามงานที่ต้องการ ไฟล์ `.cmd` ใช้ข้อความ ASCII และรูปแบบบรรทัด Windows เพื่อให้ CMD อ่านได้ถูกต้อง
+
+## ใช้คิวและบัญชีเพจ
+เลือกเพจ Pettinee เป็นเครื่องผู้ส่ง ตรวจร่างพร้อมไกด์ เลือกหลายโพสต์ แล้วส่งที่เลือก คิวอยู่บน Cloud จึงเปลี่ยนหน้า Dashboard หรือใช้โปรแกรมอื่นได้ แต่ต้องเปิด Worker, Chrome ของ Worker และเครื่องที่รับงานไว้ ห้ามเปลี่ยนหน้า/พิมพ์/สลับบัญชีในแท็บ Chrome ที่ Worker กำลังใช้
+Worker ใช้ Playwright อ่าน DOM/element ช่องคอมเมนต์และปุ่ม ไม่ใช่การจำตำแหน่งเมาส์ ตรวจโพสต์/ข้อความต้นทาง/ชื่อบัญชี แล้วกรอกและส่งตามคิว หากไม่ทราบว่าส่งสำเร็จจะไม่ส่งซ้ำอัตโนมัติ
+สถานะรอเครื่องรับงานหมายถึงคิวถูกบันทึกแล้ว ยังไม่ได้เริ่มอ่านโพสต์จริง งานค้างจากรอบก่อนอาจยังแสดงแม้ไม่ได้กดในรอบนี้ ระบบไม่ยกเลิกคิวเก่าเอง
