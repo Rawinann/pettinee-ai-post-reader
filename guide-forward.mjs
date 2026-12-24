@@ -1,0 +1,1 @@
+const form=document.getElementById('guide-forward');if(form){setTimeout(()=>{form.requestSubmit();},250);setTimeout(()=>{const status=document.getElementById('forward-status');if(status)status.textContent='หากยังไม่เปิดคู่มือ กดปุ่มด้านล่างได้เลยครับ';},5000);}

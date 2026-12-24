@@ -19,6 +19,7 @@ const files = new Map([
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/workflow.css', ['workflow.css', 'text/css; charset=utf-8']],
+  ['/guide-forward.mjs', ['guide-forward.mjs', 'text/javascript; charset=utf-8']],
   ['/guide-landing.css', ['guide-landing.css', 'text/css; charset=utf-8']],
   ['/config.js', ['config.js', 'text/javascript; charset=utf-8']],
   ['/lib/import.mjs', ['lib/import.mjs', 'text/javascript; charset=utf-8']],
@@ -42,7 +43,7 @@ const securityHeaders = {
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://pettinee.meongsiljang.com",
 };
 
 function send(res, status, body, type = 'application/json; charset=utf-8', head = false) {
@@ -125,7 +126,6 @@ export function createAppServer({ provider = null, rootDir = projectDir, maxBody
   const server = createServer(async (req, res) => {
     try {
       if (!validHost(req.headers.host)&&!(configuredOrigin&&req.headers.host?.toLowerCase()===new URL(configuredOrigin).host.toLowerCase())) return fail(res, 403, 'ชื่อเครื่องไม่อยู่ในรายการที่อนุญาต');
-      if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`&&req.headers.origin!==configuredOrigin) return fail(res, 403, 'ไม่อนุญาตคำขอจากเว็บไซต์อื่น');
       let pathname;
       try {
         pathname = decodeURIComponent(new URL(req.url, `http://${req.headers.host}`).pathname);
@@ -145,6 +145,7 @@ export function createAppServer({ provider = null, rootDir = projectDir, maxBody
         return send(res,200,guideLanding(found),'text/html; charset=utf-8',req.method==='HEAD');
       }
 
+      if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`&&req.headers.origin!==configuredOrigin) return fail(res, 403, 'ไม่อนุญาตคำขอจากเว็บไซต์อื่น');
       if(pathname.startsWith('/api/workflow/')||pathname==='/api/sources/events'||pathname==='/webhooks/meta'){
         if(!workflowHTTP)return fail(res,503,'ระบบ Inbox ต้องใช้ Node server พร้อม SQLite');
         const result=await workflowHTTP(req,new URL(req.url,configuredOrigin||`http://${req.headers.host}`));
